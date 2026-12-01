@@ -146,9 +146,11 @@ Never paste a private key into chat or commit it.
 
 ### Testnet pools, the arbitrage bot and test tokens
 
-`DeployDexV3` (see Contracts) seeded **tETH/tUSDC pools** (0.25% fee) at the live Chainlink ETH/USD price on Base
-Sepolia, Arbitrum Sepolia and Monad testnet; the addresses are in `testnet/dex-v3.json`. (Sepolia is not listed: both
-attempts there ran out of gas on a contract creation, though the same transaction succeeds in Foundry's local replay.)
+`DeployDexV3` (see Contracts) seeded **tETH/tUSDC pools** (0.25% fee) at the live Chainlink ETH/USD price on Ethereum
+Sepolia, Base Sepolia, Arbitrum Sepolia and Monad testnet; the addresses are in `testnet/dex-v3.json`. On Ethereum
+Sepolia, deploy with `--skip-simulation`: Sepolia now charges far more gas for contract creation than Foundry's local
+EVM computes (the oracle needs about 3.1M, Foundry estimates 463k), so even a 5× `--gas-estimate-multiplier` runs out of
+gas. `--skip-simulation` takes each gas limit from the node instead.
 
 Pools start at the live price but do not follow it by themselves. **`arb-bot.mjs`** keeps them on it: each pass it
 reads the chain's `ChainlinkFeedOracle`, compares the pool's price, and when the gap is above `THRESHOLD_BPS`
@@ -156,7 +158,7 @@ reads the chain's `ChainlinkFeedOracle`, compares the pool's price, and when the
 there. It skips a chain whose feed is stale, simulates every swap first, and mints itself the test tokens it needs.
 
 **Test tokens:** tETH and tUSDC have an open `mint(address, amount)`. `mint-test-tokens.mjs` mints both to any
-address on every pool chain (the signer only pays gas). On Base Sepolia and Monad testnet the token contracts are
+address on every pool chain (the signer only pays gas). On Ethereum Sepolia, Base Sepolia and Monad testnet the token contracts are
 verified, so you can also mint from the explorer's Write Contract tab with any wallet.
 
 ```bash

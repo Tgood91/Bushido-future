@@ -1,6 +1,15 @@
 {
   "_comment": "DexV3 tETH/tUSDC pools seeded at the live Chainlink price by script/DeployDexV3.s.sol (2026-12-01, burner 0x4342…9BdE). Read by solver/arb-bot.mjs. Sepolia is not listed: both deploy attempts there ran out of gas on a contract creation (see the roadmap CHANGELOG).",
   "pools": {
+    "sepolia": {
+      "factory": "0x2909b61cb101137540456B988b3Aa8b2a0297aE4",
+      "router": "0x7751491EaE04f1FF91A9F784352018ce2cbAAdEB",
+      "pool": "0x790B699516efB7Ad1dC78BD7bFecC845bd38193e",
+      "token": "0x649AeEC46CD5CA8aEc1FC5d714525C28616177E4",
+      "usdc": "0xe92baF03ED02EdEC37Ae41d6b58DE51e4634c976",
+      "oracle": "0xeaAC279ca0Ed088B5adE680a42Bb4a96efC89f43",
+      "fee": 2500
+    },
     "base-sepolia": {
       "factory": "0xe92baF03ED02EdEC37Ae41d6b58DE51e4634c976",
       "router": "0x8fa73a4ccdCFBE364348eF8E478A120b6283854E",
