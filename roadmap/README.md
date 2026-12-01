@@ -147,7 +147,7 @@ Never paste a private key into chat or commit it.
 ### Testnet pools, the arbitrage bot and test tokens
 
 `DeployDexV3` (see Contracts) seeded **tETH/tUSDC pools** (0.25% fee) at the live Chainlink ETH/USD price on Ethereum
-Sepolia, Base Sepolia, Arbitrum Sepolia and Monad testnet; the addresses are in `testnet/dex-v3.json`. On Ethereum
+Sepolia, Base Sepolia, Arbitrum Sepolia, OP Sepolia and Monad testnet; the addresses are in `testnet/dex-v3.json`. On Ethereum
 Sepolia, deploy with `--skip-simulation`: Sepolia now charges far more gas for contract creation than Foundry's local
 EVM computes (the oracle needs about 3.1M, Foundry estimates 463k), so even a 5× `--gas-estimate-multiplier` runs out of
 gas. `--skip-simulation` takes each gas limit from the node instead.
