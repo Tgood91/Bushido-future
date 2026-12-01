@@ -144,6 +144,31 @@ PRIVATE_KEY=0x… node open-order.mjs deployments.testnet.json base-sepolia arbi
 
 Never paste a private key into chat or commit it.
 
+### Testnet pools, the arbitrage bot and test tokens
+
+`DeployDexV3` (see Contracts) seeded **tETH/tUSDC pools** (0.25% fee) at the live Chainlink ETH/USD price on Base
+Sepolia, Arbitrum Sepolia and Monad testnet; the addresses are in `testnet/dex-v3.json`. (Sepolia is not listed: both
+attempts there ran out of gas on a contract creation, though the same transaction succeeds in Foundry's local replay.)
+
+Pools start at the live price but do not follow it by themselves. **`arb-bot.mjs`** keeps them on it: each pass it
+reads the chain's `ChainlinkFeedOracle`, compares the pool's price, and when the gap is above `THRESHOLD_BPS`
+(default 30) it swaps toward the oracle with `sqrtPriceLimitX96` set to the oracle price, so the swap stops exactly
+there. It skips a chain whose feed is stale, simulates every swap first, and mints itself the test tokens it needs.
+
+**Test tokens:** tETH and tUSDC have an open `mint(address, amount)`. `mint-test-tokens.mjs` mints both to any
+address on every pool chain (the signer only pays gas). On Base Sepolia and Monad testnet the token contracts are
+verified, so you can also mint from the explorer's Write Contract tab with any wallet.
+
+```bash
+cd roadmap/solver && npm ci
+DRY_RUN=1 ONCE=1 node arb-bot.mjs                      # read every pool, change nothing
+PRIVATE_KEY=0x… node arb-bot.mjs                       # keep the pools on the oracle price (every 60 s)
+PRIVATE_KEY=0x… TO=0xYourWallet node mint-test-tokens.mjs   # 10 tETH + 20,000 tUSDC on each chain
+npm test                                               # the bot's price math
+```
+
+Instead of `PRIVATE_KEY`, both scripts accept `KEYSTORE=<encrypted JSON keystore>` and `PASSWORD_FILE=<file>`.
+
 ## Contracts (`contracts/`)
 
 ```bash
