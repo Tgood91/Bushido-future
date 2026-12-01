@@ -33,6 +33,8 @@ Chainlink feed has the right `description()` and a recent `updatedAt`.
 - `BushidoFeeVault.absorbSurplus` stays owner/solver/rebalancer-only, so nobody can absorb a fill repayment before
   `settleFillFromBalance` uses it.
 - When a check fails, make one fix attempt; if it still fails, stop and report.
+- On Ethereum Sepolia, `forge script` underestimates contract-creation gas (about 6.7× too low for the oracle), so
+  deploys run out of gas whatever `--gas-estimate-multiplier` is. Use `--skip-simulation` so the node sets each limit.
 - Public test keys (anvil/hardhat account 0 etc.) carry strangers' EIP-7702 delegations on public testnets
   (code `0xef0100…`). On forks, `_safeMint`/receiver callbacks then run their delegate and can revert with no data:
   `dryrun.mjs` clears it with `anvil_setCode`. Real burners can carry 7702 delegates too: DojoPassDNA is soulbound

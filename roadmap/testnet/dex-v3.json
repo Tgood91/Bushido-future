@@ -1,0 +1,50 @@
+{
+  "_comment": "DexV3 tETH/tUSDC pools seeded at the live Chainlink price by script/DeployDexV3.s.sol (2026-12-01, burner 0x4342…9BdE). Read by solver/arb-bot.mjs. Sepolia is not listed: both deploy attempts there ran out of gas on a contract creation (see the roadmap CHANGELOG).",
+  "pools": {
+    "sepolia": {
+      "factory": "0x2909b61cb101137540456B988b3Aa8b2a0297aE4",
+      "router": "0x7751491EaE04f1FF91A9F784352018ce2cbAAdEB",
+      "pool": "0x790B699516efB7Ad1dC78BD7bFecC845bd38193e",
+      "token": "0x649AeEC46CD5CA8aEc1FC5d714525C28616177E4",
+      "usdc": "0xe92baF03ED02EdEC37Ae41d6b58DE51e4634c976",
+      "oracle": "0xeaAC279ca0Ed088B5adE680a42Bb4a96efC89f43",
+      "fee": 2500
+    },
+    "base-sepolia": {
+      "factory": "0xe92baF03ED02EdEC37Ae41d6b58DE51e4634c976",
+      "router": "0x8fa73a4ccdCFBE364348eF8E478A120b6283854E",
+      "pool": "0x54704f935A917d073945E42a9EF83052f1811a3d",
+      "token": "0x0a2069A835b93A3A55820983386143b9cD9fD679",
+      "usdc": "0xEE423F6d999ef3a9773Bb1D47BcA611C09d8C1bC",
+      "oracle": "0xC9aA66796daa214220511078B0961De4a6cB2753",
+      "fee": 2500
+    },
+    "arbitrum-sepolia": {
+      "factory": "0xedA5Edc7B54f4e1E0cbf09546a402719B508dF0B",
+      "router": "0x3B62eB7c802fe46cA8E6790f2226C01e8dBBe82E",
+      "pool": "0x8A5F22544D16580668f5dD58F6FD4BfAF2DBEeb4",
+      "token": "0xE13332EFfCDc9221cea7b7E3b32D3937A45AF4F7",
+      "usdc": "0x3fb4a166f765c9dA4EfbeCFF7163b3286abFA3Ea",
+      "oracle": "0x6ddeaEafe8a7BeE54e2E11Ac9FdcD117dfBAdb9E",
+      "fee": 2500
+    },
+    "monad-testnet": {
+      "factory": "0xe92baF03ED02EdEC37Ae41d6b58DE51e4634c976",
+      "router": "0x8fa73a4ccdCFBE364348eF8E478A120b6283854E",
+      "pool": "0x54704f935A917d073945E42a9EF83052f1811a3d",
+      "token": "0x0a2069A835b93A3A55820983386143b9cD9fD679",
+      "usdc": "0xEE423F6d999ef3a9773Bb1D47BcA611C09d8C1bC",
+      "oracle": "0xC9aA66796daa214220511078B0961De4a6cB2753",
+      "fee": 2500
+    },
+    "optimism-sepolia": {
+      "factory": "0xedA5Edc7B54f4e1E0cbf09546a402719B508dF0B",
+      "router": "0x3B62eB7c802fe46cA8E6790f2226C01e8dBBe82E",
+      "pool": "0x8A5F22544D16580668f5dD58F6FD4BfAF2DBEeb4",
+      "token": "0xE13332EFfCDc9221cea7b7E3b32D3937A45AF4F7",
+      "usdc": "0x3fb4a166f765c9dA4EfbeCFF7163b3286abFA3Ea",
+      "oracle": "0x6ddeaEafe8a7BeE54e2E11Ac9FdcD117dfBAdb9E",
+      "fee": 2500
+    }
+  }
+}

@@ -8,7 +8,10 @@
     "relay:fork": "node relay.mjs",
     "open": "node open-order.mjs",
     "e2e:fork": "node e2e-fork.mjs",
-    "prices": "node price-check.mjs"
+    "prices": "node price-check.mjs",
+    "arb": "node arb-bot.mjs",
+    "test": "node --test",
+    "mint-test-tokens": "node mint-test-tokens.mjs"
   },
   "dependencies": {
     "ethers": "6.17.0"
