@@ -68,8 +68,8 @@ Chainlink feed has the right `description()` and a recent `updatedAt`.
 - **Dojo Pass DNA Drop** (OpenSea SeaDrop clone, `testnet/deploy-drop.mjs`): `0xee0015C2457Ec60830bA929F479AA7F65e11Be20` on
   both Monad and Base (same address: factory `0x008EbCCaE39d001200c3003c3225ce0A00690066` + burner + salt). Open edition,
   transferable, anyone can mint through SeaDrop `0x00005EA0…4bf5`: 5 MON / 0.0005 ETH, 1 per wallet, payouts to `0xBA39`.
-  One shared on-chain card (`testnet/drop-meta.mjs`). It is not the soulbound, pass-gated DojoPassDNA. Ownership is
-  two-step: the burner nominated `0xBA39`, which must call `acceptOwnership()` (`0x79ba5097`) on each chain.
+  One shared on-chain card (`testnet/drop-meta.mjs`). It is not the soulbound, pass-gated DojoPassDNA. Owned by
+  `0xBA39` on both chains (two-step: it accepted with `acceptOwnership()`, checked 2026-12-02).
 - Live: Base Sepolia DojoPassDNA `0xf59299A07C026299b3F078d92E475C5016e1f681`, renderer
   `0xeD5ABAaB3D7a78585fd51c35e0A08e7c2a46405A`, test registry `0xdCEd6178b3eD51d3AFF0D3BB50B3F2B16263F2A8` (all
   verified on Basescan; the burner owns them, testnet only).
