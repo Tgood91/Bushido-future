@@ -50,3 +50,21 @@ Chainlink feed has the right `description()` and a recent `updatedAt`.
 - Open the burner page only from `https://solving.onrender.com` (our origin, and the only one the faucet accepts).
   Don't suggest or commit raw.githack.com / rawcdn / raw.githubusercontent links to it: a third party would serve the
   page the wallet signs on, and a branch link changes under you. Use `?chain=local` on anvil for local testing.
+- Dojo Pass DNA art is on-chain: `DojoPassDNARenderer` builds every tokenURI (base64 JSON + SVG) from the holder's
+  address and days held. `testnet/dna-art.js` is a byte-for-byte port for previews and the roster: change both
+  together, and keep the dryrun check that 60 random wallets render identically. Integer maths only (a 64-step sine
+  table, truncating division); JS must use `Math.trunc`/`Math.floor` exactly where Solidity divides. Decode base64
+  JSON as UTF-8 (`b64utf8`), never bare `atob`, or the kanji break. The roster scans mint logs from `st.dnaBlock`
+  in 200-block chunks.
+- **Mainnet DNA** (on-chain art, owned by `0xBA39…ab111`, verified with MIT licence):
+  Monad DojoPassDNA `0x419139d11c95990712A81396FF3A451582eAaD8b` (renderer `0x24232330d0CE378a8D6d1ae74Ec1F59568aA4470`,
+  gate: Monad Dojo Pass `0x2647…ca53`, 5 MON); Base DojoPassDNA `0xeD5ABAaB3D7a78585fd51c35e0A08e7c2a46405A` (renderer
+  `0xdCEd6178b3eD51d3AFF0D3BB50B3F2B16263F2A8`, gate: Base Dojo Pass `0x9969…b25e`, 0.0005 ETH). The burner's Base nonce
+  matched Base Sepolia's, so the same two addresses are the Sepolia renderer and registry: check the chain before using one.
+- Mainnet deploys: rehearse the exact command on an anvil fork first (`--auto-impersonate`, then mint as the owner).
+  The burner deploys and `NEW_OWNER` takes ownership in the same run. Verify through standard JSON with
+  `licenseType=3` (MIT): `forge verify-contract` leaves the licence blank and it can't be changed afterwards.
+  On Base, cap the gas price (`--with-gas-price`) so a nearly empty burner can still cover gas limit × price.
+- Live: Base Sepolia DojoPassDNA `0xf59299A07C026299b3F078d92E475C5016e1f681`, renderer
+  `0xeD5ABAaB3D7a78585fd51c35e0A08e7c2a46405A`, test registry `0xdCEd6178b3eD51d3AFF0D3BB50B3F2B16263F2A8` (all
+  verified on Basescan; the burner owns them, testnet only).

@@ -238,20 +238,29 @@ export async function marketStatus(ethers, C, read, st, me) {
 // Dojo Pass DNA: a living, soulbound Dojo Pass (Zerion DNA as the template). Mint is gated on the Dojo Pass
 // registry and costs DojoPassDNA.mintPrice (0.0001 of the chain's coin at deploy); tokenId = uint160(holder), one
 // per wallet. The live registry exists only on Base/Monad mainnet, so on testnets D1 deploys a TestDojoPass stand-in
-// that grants the burner a pass. Traits come from the base URI (D3), recomputed off-chain. Independent of the vault.
+// that grants the burner a pass. The art is on-chain: DojoPassDNARenderer draws each tokenURI (base64 JSON + SVG) from
+// the holder's address, levelling up per day held. Independent of the vault.
 
-/** Step D1: deploy the registry stand-in + DojoPassDNA (it deploys paused, like Zerion DNA) and open minting. */
+/** Step D1: deploy the registry stand-in, the on-chain renderer and DojoPassDNA (paused, like Zerion DNA), then open minting. */
 export async function deployDna(ethers, C, signer, st, log) {
   const me = await signer.getAddress();
+  if (st.dna && !st.dnaRenderer) {
+    // Saved from before the art moved on-chain: that contract has no renderer, so deploy a fresh one.
+    log(`DojoPassDNA at ${st.dna} predates on-chain art: deploying a new one.`);
+    delete st.dna; delete st.dnaOpen; delete st.dnaBlock;
+  }
   const deploy = async (name, args, key) => {
     if (st[key]) return log(`${name} already at ${st[key]}`);
     log(`Deploying ${name}…`);
     const req = await new ethers.ContractFactory(C[name].abi, C[name].bytecode).getDeployTransaction(...args);
-    st[key] = (await send(ethers, signer, { data: req.data }, log)).contractAddress;
+    const rc = await send(ethers, signer, { data: req.data }, log);
+    st[key] = rc.contractAddress;
+    if (key === 'dna') st.dnaBlock = rc.blockNumber; // the roster scans mints from here
     log(`${name}: ${st[key]}`);
   };
   await deploy('TestDojoPass', [me, 0n, me], 'dnaPass'); // testnet registry; you hold the first pass
-  await deploy('DojoPassDNA', [st.dnaPass], 'dna');
+  await deploy('DojoPassDNARenderer', [], 'dnaRenderer');
+  await deploy('DojoPassDNA', [st.dnaPass, st.dnaRenderer], 'dna');
   const dna = new ethers.Contract(st.dna, C.DojoPassDNA.abi, reader(signer));
   if (await dna.paused()) {
     log('Opening minting (unpause)…');
@@ -271,10 +280,11 @@ export async function mintDna(ethers, C, signer, st, log) {
   return id;
 }
 
-/** Step D3: point every tokenURI at the trait service (tokenURI = baseURI + tokenId). */
-export async function setDnaBaseURI(ethers, C, signer, st, uri, log) {
-  log(`Setting base URI to ${uri || '(empty)'}…`);
-  await send(ethers, signer, callTx(ethers, C, 'DojoPassDNA', st.dna, 'setBaseURI', [uri]), log);
+/** Step D3: ask marketplaces to re-read my pass (ERC-4906 MetadataUpdate), e.g. after it levelled up. */
+export async function refreshDna(ethers, C, signer, st, log) {
+  const id = BigInt(await signer.getAddress());
+  log('Asking marketplaces to refresh my pass…');
+  await send(ethers, signer, callTx(ethers, C, 'DojoPassDNA', st.dna, 'refreshMetadata', [id]), log);
 }
 
 /** Step D4: send collected mint fees to the owner (me). */
@@ -294,4 +304,42 @@ export async function dnaStatus(ethers, C, read, st, me) {
   const uri = mine > 0n ? await dna.tokenURI(id).catch(() => '') : '';
   return { supply: supply.toString(), price: ethers.formatEther(price), mine: mine.toString(), fees: ethers.formatEther(fees),
     paused, owner, hasPass, id: id.toString(), uri, raw: { price, fees, mine } };
+}
+
+/**
+ * Every live DNA pass: holders from Transfer(0 → holder) logs since the deploy block, minus burns. Public RPCs cap
+ * eth_getLogs at 200 blocks, so it scans in 200-block chunks (newest first, at most `maxChunks`). Without a recorded
+ * deploy block it looks back `maxChunks` chunks. Returns { holders: [{ holder, block }], complete }.
+ */
+export async function dnaRoster(ethers, read, st, { maxChunks = 150 } = {}) {
+  if (!st.dna) return { holders: [], complete: true };
+  const topic = ethers.id('Transfer(address,address,uint256)');
+  const zero = ethers.zeroPadValue('0x', 32);
+  const latest = await read.getBlockNumber();
+  const floor = Number.isInteger(st.dnaBlock) ? st.dnaBlock : Math.max(0, latest - maxChunks * 200 + 1);
+  const minted = new Map(); // holder -> first mint block
+  const burned = new Set();
+  let to = latest, chunks = 0;
+  while (to >= floor && chunks < maxChunks) {
+    const from = Math.max(floor, to - 199);
+    const [mints, burns] = await Promise.all([
+      read.getLogs({ address: st.dna, topics: [topic, zero], fromBlock: from, toBlock: to }),
+      read.getLogs({ address: st.dna, topics: [topic, null, zero], fromBlock: from, toBlock: to }),
+    ]);
+    for (const l of mints) {
+      const h = ethers.getAddress(ethers.dataSlice(l.topics[2], 12));
+      if (!minted.has(h) || l.blockNumber < minted.get(h)) minted.set(h, l.blockNumber);
+    }
+    for (const l of burns) burned.add(ethers.getAddress(ethers.dataSlice(l.topics[1], 12)));
+    to = from - 1;
+    chunks++;
+  }
+  // A burned holder who minted again still holds one: the balance decides.
+  const dna = new ethers.Contract(st.dna, ['function balanceOf(address) view returns (uint256)'], read);
+  const holders = [];
+  for (const [holder, block] of [...minted].sort((x, y) => x[1] - y[1])) {
+    if (burned.has(holder) && (await dna.balanceOf(holder)) === 0n) continue;
+    holders.push({ holder, block });
+  }
+  return { holders, complete: to < floor };
 }
