@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { ethers } from 'ethers';
 import * as F from './flow.js';
+import * as A from './dna-art.js';
 
 const rpc = process.env.RPC_URL || 'http://127.0.0.1:8545';
 const read = new ethers.JsonRpcProvider(rpc);
@@ -59,6 +60,14 @@ assert(d.uri === '', 'tokenURI empty before base URI');
 await F.setDnaBaseURI(ethers, C, signer, st, 'https://example.invalid/api/dojo-pass/test/', log);
 d = await F.dnaStatus(ethers, C, read, st, me);
 assert(d.uri === `https://example.invalid/api/dojo-pass/test/${id}`, `tokenURI = base + uint160(holder) (got ${d.uri})`);
+const roster = await F.dnaRoster(ethers, read, st);
+assert(roster.complete && roster.holders.length === 1 && roster.holders[0].holder === me, `roster lists the one holder (got ${JSON.stringify(roster.holders)})`);
+const svg = A.dnaSvg(me);
+assert(svg.startsWith('<svg') && svg.includes('魂') && A.genesOf(me).tokenId === id.toString(), 'DNA card draws for the holder, tokenId matches the contract');
+const meta = await A.fetchMetadata('data:application/json,' + encodeURIComponent(JSON.stringify({ attributes: [{ trait_type: 'Level', value: 40 }, { trait_type: 'Virtue', value: 'Courage' }, { trait_type: 'x', value: '<script>' }] })));
+const g = A.genesOf(me, meta.attributes);
+assert(g.level === 40 && g.lit === 24 && g.virtue.k === '勇', `trait-service attributes steer the card (level ${g.level}, lit ${g.lit}, ${g.virtue.k})`);
+assert(!A.dnaSvg(me, meta.attributes).includes('<script>') && A.safeImage('javascript:alert(1)') === '', 'metadata cannot inject markup or script URLs');
 await F.withdrawDna(ethers, C, signer, st, log);
 d = await F.dnaStatus(ethers, C, read, st, me);
 assert(d.fees === '0.0', `fees withdrawn (got ${d.fees})`);

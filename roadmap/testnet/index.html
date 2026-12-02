@@ -133,6 +133,26 @@
   .ok { color:var(--ok); } .bad { color:var(--bad); }
   footer { text-align:center; color:var(--muted); font:12px var(--serif); letter-spacing:.3em; padding:10px 0 0; }
   #reset { margin-top:4px; }
+  /* ---------- Dojo Pass DNA card + roster ---------- */
+  .dnacard { display:grid; grid-template-columns:minmax(0,190px) minmax(0,1fr); gap:14px; align-items:start; margin:4px 0 12px; }
+  .dart { aspect-ratio:300/420; width:100%; border-radius:14px; overflow:hidden; background:#0b0908; box-shadow:0 8px 28px rgba(0,0,0,.55),0 0 0 1px var(--line-soft); }
+  .dart svg, .dart img { display:block; width:100%; height:100%; object-fit:cover; }
+  .dname { font:800 18px/1.2 var(--serif); color:var(--gold-hi); letter-spacing:.04em; margin:2px 0 4px; }
+  .dstate { font-size:12px; color:var(--muted); margin:0 0 8px; }
+  .dstate b { color:var(--lotus); font-weight:500; }
+  .dseq { font:11px/1.5 var(--mono); color:var(--muted); word-break:break-all; margin:0 0 8px; letter-spacing:.08em; }
+  .dseq i { font-style:normal; color:var(--gold-hi); }
+  .dtraits { display:grid; grid-template-columns:auto minmax(0,1fr); margin:0; border-top:1px solid var(--line-soft); }
+  .dtraits dt, .dtraits dd { margin:0; padding:5px 2px; border-bottom:1px solid var(--line-soft); font-size:12px; }
+  .dtraits dt { color:var(--muted); padding-right:10px; text-transform:capitalize; }
+  .dtraits dd { color:var(--washi); text-align:right; word-break:break-word; }
+  .dsrc { font-size:11px; color:var(--muted); margin-top:6px; }
+  .droster { display:grid; grid-template-columns:repeat(auto-fill,minmax(84px,1fr)); gap:10px; margin:6px 0 4px; }
+  .droster button { padding:0; border:1px solid var(--line-soft); border-radius:10px; background:#070605; cursor:pointer; overflow:hidden; color:var(--muted); font:10px var(--mono); }
+  .droster button[aria-pressed=true] { border-color:var(--lotus); box-shadow:0 0 0 1px var(--lotus); }
+  .droster button svg { display:block; width:100%; aspect-ratio:300/420; }
+  .droster button span { display:block; padding:3px 0 4px; }
+  @media (max-width:420px) { .dnacard { grid-template-columns:1fr; } .dart { max-width:240px; margin:0 auto; } }
 </style>
 </head>
 <body>
@@ -193,6 +213,17 @@
     <div class="plate">
       <div class="ttl"><span class="mon">蓮</span> Dojo Pass DNA · living soulbound pass</div>
       <p class="sub">One per Dojo Pass holder, never transferable. Traits come from the base URI and evolve off-chain as you practise. On testnets D1 also deploys a stand-in Dojo Pass registry and gives you a pass.</p>
+      <div class="dnacard">
+        <div id="dart" class="dart" aria-live="polite"></div>
+        <div>
+          <div id="dname" class="dname">Your DNA</div>
+          <p id="dstate" class="dstate">Connect your burner to see the pass your address draws.</p>
+          <div id="dseq" class="dseq"></div>
+          <dl id="dtraits" class="dtraits"></dl>
+          <div id="dsrc" class="dsrc"></div>
+          <button id="dback" class="btn ghost" hidden>← Back to my pass</button>
+        </div>
+      </div>
       <div class="ledger">
         <div>Minted (all)</div><b id="dsupply">—</b>
         <div>Mint price</div><b id="dprice">—</b>
@@ -208,6 +239,11 @@
       </div>
       <input id="durl" class="wide" type="url" style="width:100%;margin:2px 0 6px" placeholder="https://…/" aria-label="base URI">
       <button id="d4" class="step" disabled><span class="kn">四</span><span><b>D4 · Withdraw mint fees</b><small>to me, the owner</small></span></button>
+    </div>
+    <div class="plate">
+      <div class="ttl"><span class="mon">門</span> Dojo roster · every DNA pass</div>
+      <p id="drstat" class="sub">No Dojo Pass DNA contract on this network yet (D1).</p>
+      <div id="droster" class="droster"></div>
     </div>
   </section>
 
@@ -305,6 +341,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.17.0/ethers.umd.min.js"></script>
 <script type="module">
 import * as F from './flow.js';
+import * as A from './dna-art.js';
 // Chains come from chains.json (verified EVM testnets); Base Sepolia by default. ?chain=<key>, e.g. arbitrum-sepolia,
 // optimism-sepolia, monad-testnet; ?chain=local for anvil.
 const REGISTRY = await (await fetch('./chains.json')).json();
@@ -438,15 +475,90 @@ async function refresh() {
   $('dmine').textContent = d ? (d.mine === '1' ? `#${d.id}` : 'not minted') : '—';
   $('dfees').textContent = d ? `${d.fees} ${CHAIN.coin}` : '—';
   $('duri').textContent = d?.mine === '1' ? (d.uri || '(base URI not set yet)') : '—';
+  await renderDna(d).catch(() => {});
+  if (st.dna && Date.now() - rosterAt > 60_000) loadRoster();
   const owner = d && d.owner.toLowerCase() === me.toLowerCase();
   Object.assign(ready, { d1: !st.dnaOpen, d2: !!d && !d.paused && d.hasPass && d.mine === '0', d3: !!owner, d4: !!owner && d.raw.fees > 0n });
   for (const [b, on] of Object.entries(ready)) $(b).disabled = !on || busy;
 }
+// ---------- Dojo Pass DNA card + roster ----------
+// The card is drawn from the holder's address (dna-art.js); trait-service metadata, when the base URI answers,
+// adds its attributes and image. Metadata is cached a minute per URI; the card redraws only when something changed.
+let viewing = null, drawn = '', rosterAt = 0, rosterBusy = false;
+const metaCache = new Map();
+async function metaFor(uri) {
+  if (!uri) return null;
+  const hit = metaCache.get(uri);
+  if (hit && Date.now() - hit.at < 60_000) return hit.meta;
+  const meta = await A.fetchMetadata(uri);
+  metaCache.set(uri, { at: Date.now(), meta });
+  return meta;
+}
+const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function renderDna(d) {
+  const who = viewing || me;
+  const mineView = who.toLowerCase() === me.toLowerCase();
+  let minted = mineView ? d?.mine === '1' : true;
+  let uri = mineView ? d?.uri || '' : '';
+  if (!mineView && st.dna) {
+    const dna = new ethers.Contract(st.dna, C.DojoPassDNA.abi, read);
+    const id = A.tokenIdOf(who);
+    minted = (await dna.balanceOf(who)) > 0n;
+    uri = minted ? await dna.tokenURI(id).catch(() => '') : '';
+  }
+  const meta = await metaFor(uri);
+  const attrs = Array.isArray(meta?.attributes) ? meta.attributes : [];
+  const sig = JSON.stringify([who, minted, uri, meta]);
+  if (sig === drawn) return;
+  drawn = sig;
+  const g = A.genesOf(who, attrs);
+  const img = A.safeImage(meta?.image);
+  const art = $('dart');
+  if (img) {
+    art.innerHTML = '';
+    const el = document.createElement('img');
+    el.alt = `Dojo Pass DNA of ${who}`;
+    el.src = img;
+    el.onerror = () => { art.innerHTML = A.dnaSvg(who, attrs, { preview: !minted }); };
+    art.append(el);
+  } else art.innerHTML = A.dnaSvg(who, attrs, { preview: !minted });
+  $('dname').textContent = meta?.name ? String(meta.name) : `${g.virtue.k} ${g.virtue.name} · ${g.rank}`;
+  $('dstate').innerHTML = minted
+    ? `<b>Soulbound</b> · token #${g.tokenId.slice(0, 6)}…${g.tokenId.slice(-4)}`
+    : (mineView ? (st.dna ? 'Not minted yet: this is the pass your address will draw. Mint it with D2.' : 'Preview: the pass your address will draw once DNA is deployed (D1) and minted (D2).') : 'Not minted');
+  $('dseq').innerHTML = g.pairs.map((p, i) => (i < g.lit ? `<i>${p}</i>` : p)).join('');
+  const rows = [['Holder', `${who.slice(0, 6)}…${who.slice(-4)}`], ['Virtue', `${g.virtue.k} ${g.virtue.en}`], ['Lacquer', g.lacquer.name],
+    ['Lotus petals', g.petals], ['Rank', g.rank], ['Level', g.level], ['Strands lit', `${g.lit} / 24`]];
+  for (const a of attrs) {
+    const k = String(a?.trait_type ?? '');
+    if (k && !['virtue', 'rank', 'level'].includes(k.toLowerCase())) rows.push([k, typeof a.value === 'object' ? JSON.stringify(a.value) : a.value]);
+  }
+  $('dtraits').innerHTML = rows.map(([k, v]) => `<dt>${escH(k)}</dt><dd>${escH(v)}</dd>`).join('');
+  $('dsrc').textContent = meta ? 'Traits from the trait service (base URI).' : (uri ? 'Trait service not answering: traits drawn from the address.' : 'Traits drawn from the address until the base URI (D3) is set.');
+  $('dback').hidden = mineView;
+  for (const b of $('droster').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.holder.toLowerCase() === who.toLowerCase()));
+}
+async function loadRoster() {
+  if (rosterBusy || !st.dna) return;
+  rosterBusy = true; rosterAt = Date.now();
+  try {
+    const r = await F.dnaRoster(ethers, read, st);
+    $('drstat').textContent = r.holders.length
+      ? `${r.holders.length} pass${r.holders.length === 1 ? '' : 'es'} minted${r.complete ? '' : ' (recent blocks only)'}. Tap one to view it.`
+      : 'No passes minted yet. Be the first (D2).';
+    $('droster').innerHTML = r.holders.map(({ holder }) => `<button type="button" data-holder="${holder}" aria-pressed="false">${A.dnaSvg(holder)}<span>${holder.slice(0, 6)}…${holder.slice(-4)}</span></button>`).join('');
+    for (const b of $('droster').querySelectorAll('button')) b.onclick = () => { viewing = b.dataset.holder; drawn = ''; refresh().catch(() => {}); };
+    drawn = '';
+  } catch (e) {
+    $('drstat').textContent = `Roster unavailable: ${e.shortMessage || e.message}`;
+  } finally { rosterBusy = false; }
+}
+$('dback').onclick = () => { viewing = null; drawn = ''; refresh().catch(() => {}); };
 async function run(label, fn) {
   if (busy) return; busy = true; await refresh().catch(() => {});
   try { await toTestnet(); await fn(); log(`${label}: done`, 'ok'); }
   catch (e) { log(`${label} failed: ${F.explain(e)}`, 'bad'); }
-  finally { save(); busy = false; await refresh().catch(() => {}); }
+  finally { save(); busy = false; rosterAt = 0; await refresh().catch(() => {}); }
 }
 $('connect').onclick = async () => {
   if (!window.ethereum) return log('No wallet found. Open this page in the browser inside the wallet app that holds your burner.', 'bad');

@@ -247,7 +247,9 @@ export async function deployDna(ethers, C, signer, st, log) {
     if (st[key]) return log(`${name} already at ${st[key]}`);
     log(`Deploying ${name}…`);
     const req = await new ethers.ContractFactory(C[name].abi, C[name].bytecode).getDeployTransaction(...args);
-    st[key] = (await send(ethers, signer, { data: req.data }, log)).contractAddress;
+    const rc = await send(ethers, signer, { data: req.data }, log);
+    st[key] = rc.contractAddress;
+    if (key === 'dna') st.dnaBlock = rc.blockNumber; // the roster scans mints from here
     log(`${name}: ${st[key]}`);
   };
   await deploy('TestDojoPass', [me, 0n, me], 'dnaPass'); // testnet registry; you hold the first pass
@@ -294,4 +296,42 @@ export async function dnaStatus(ethers, C, read, st, me) {
   const uri = mine > 0n ? await dna.tokenURI(id).catch(() => '') : '';
   return { supply: supply.toString(), price: ethers.formatEther(price), mine: mine.toString(), fees: ethers.formatEther(fees),
     paused, owner, hasPass, id: id.toString(), uri, raw: { price, fees, mine } };
+}
+
+/**
+ * Every live DNA pass: holders from Transfer(0 → holder) logs since the deploy block, minus burns. Public RPCs cap
+ * eth_getLogs at 200 blocks, so it scans in 200-block chunks (newest first, at most `maxChunks`). Without a recorded
+ * deploy block it looks back `maxChunks` chunks. Returns { holders: [{ holder, block }], complete }.
+ */
+export async function dnaRoster(ethers, read, st, { maxChunks = 150 } = {}) {
+  if (!st.dna) return { holders: [], complete: true };
+  const topic = ethers.id('Transfer(address,address,uint256)');
+  const zero = ethers.zeroPadValue('0x', 32);
+  const latest = await read.getBlockNumber();
+  const floor = Number.isInteger(st.dnaBlock) ? st.dnaBlock : Math.max(0, latest - maxChunks * 200 + 1);
+  const minted = new Map(); // holder -> first mint block
+  const burned = new Set();
+  let to = latest, chunks = 0;
+  while (to >= floor && chunks < maxChunks) {
+    const from = Math.max(floor, to - 199);
+    const [mints, burns] = await Promise.all([
+      read.getLogs({ address: st.dna, topics: [topic, zero], fromBlock: from, toBlock: to }),
+      read.getLogs({ address: st.dna, topics: [topic, null, zero], fromBlock: from, toBlock: to }),
+    ]);
+    for (const l of mints) {
+      const h = ethers.getAddress(ethers.dataSlice(l.topics[2], 12));
+      if (!minted.has(h) || l.blockNumber < minted.get(h)) minted.set(h, l.blockNumber);
+    }
+    for (const l of burns) burned.add(ethers.getAddress(ethers.dataSlice(l.topics[1], 12)));
+    to = from - 1;
+    chunks++;
+  }
+  // A burned holder who minted again still holds one: the balance decides.
+  const dna = new ethers.Contract(st.dna, ['function balanceOf(address) view returns (uint256)'], read);
+  const holders = [];
+  for (const [holder, block] of [...minted].sort((x, y) => x[1] - y[1])) {
+    if (burned.has(holder) && (await dna.balanceOf(holder)) === 0n) continue;
+    holders.push({ holder, block });
+  }
+  return { holders, complete: to < floor };
 }

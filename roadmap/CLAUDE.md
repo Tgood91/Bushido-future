@@ -50,3 +50,6 @@ Chainlink feed has the right `description()` and a recent `updatedAt`.
 - Open the burner page only from `https://solving.onrender.com` (our origin, and the only one the faucet accepts).
   Don't suggest or commit raw.githack.com / rawcdn / raw.githubusercontent links to it: a third party would serve the
   page the wallet signs on, and a branch link changes under you. Use `?chain=local` on anvil for local testing.
+- The Dojo Pass DNA card (`testnet/dna-art.js`) is drawn from the holder's address, so it works before the trait
+  service exists. Trait-service metadata is untrusted: escape every value and pass images through `safeImage`
+  (https, ipfs or data:image only). The roster scans mint logs from `st.dnaBlock` in 200-block chunks.
