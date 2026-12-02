@@ -70,6 +70,10 @@ Chainlink feed has the right `description()` and a recent `updatedAt`.
   transferable, anyone can mint through SeaDrop `0x00005EA0…4bf5`: 5 MON / 0.0005 ETH, 1 per wallet, payouts to `0xBA39`.
   One shared on-chain card (`testnet/drop-meta.mjs`). It is not the soulbound, pass-gated DojoPassDNA. Owned by
   `0xBA39` on both chains (two-step: it accepted with `acceptOwnership()`, checked 2026-12-02).
+- Soulbound OpenSea drop (`seadrop/`): DojoPassDNASoulDrop, OpenSea's ERC721SeaDropLockable permanently locked, art
+  from the DNA renderer. Monad `0x7c447cFC6B119EADa58515D39e8e8B559490E728` (5 MON, 1 per wallet, verified MIT);
+  Base not deployed yet. Builds inside a SeaDrop checkout (see `seadrop/README.md`), not in `contracts/`.
+  Fork tests on Base need `vm.etch(who, "")`: public test addresses carry stray EIP-7702 code there.
 - Live: Base Sepolia DojoPassDNA `0xf59299A07C026299b3F078d92E475C5016e1f681`, renderer
   `0xeD5ABAaB3D7a78585fd51c35e0A08e7c2a46405A`, test registry `0xdCEd6178b3eD51d3AFF0D3BB50B3F2B16263F2A8` (all
   verified on Basescan; the burner owns them, testnet only).
