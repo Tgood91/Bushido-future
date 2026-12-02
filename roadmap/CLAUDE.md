@@ -50,6 +50,12 @@ Chainlink feed has the right `description()` and a recent `updatedAt`.
 - Open the burner page only from `https://solving.onrender.com` (our origin, and the only one the faucet accepts).
   Don't suggest or commit raw.githack.com / rawcdn / raw.githubusercontent links to it: a third party would serve the
   page the wallet signs on, and a branch link changes under you. Use `?chain=local` on anvil for local testing.
-- The Dojo Pass DNA card (`testnet/dna-art.js`) is drawn from the holder's address, so it works before the trait
-  service exists. Trait-service metadata is untrusted: escape every value and pass images through `safeImage`
-  (https, ipfs or data:image only). The roster scans mint logs from `st.dnaBlock` in 200-block chunks.
+- Dojo Pass DNA art is on-chain: `DojoPassDNARenderer` builds every tokenURI (base64 JSON + SVG) from the holder's
+  address and days held. `testnet/dna-art.js` is a byte-for-byte port for previews and the roster: change both
+  together, and keep the dryrun check that 60 random wallets render identically. Integer maths only (a 64-step sine
+  table, truncating division); JS must use `Math.trunc`/`Math.floor` exactly where Solidity divides. Decode base64
+  JSON as UTF-8 (`b64utf8`), never bare `atob`, or the kanji break. The roster scans mint logs from `st.dnaBlock`
+  in 200-block chunks.
+- Live: Base Sepolia DojoPassDNA `0xf59299A07C026299b3F078d92E475C5016e1f681`, renderer
+  `0xeD5ABAaB3D7a78585fd51c35e0A08e7c2a46405A`, test registry `0xdCEd6178b3eD51d3AFF0D3BB50B3F2B16263F2A8` (all
+  verified on Basescan; the burner owns them, testnet only).

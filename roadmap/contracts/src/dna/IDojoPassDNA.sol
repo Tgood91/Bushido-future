@@ -17,12 +17,21 @@ interface IERC5192 {
     function locked(uint256 tokenId) external view returns (bool);
 }
 
+/// @notice Draws a pass on-chain: tokenURI returns a data:application/json;base64 URI with an SVG image.
+interface IDojoPassDNARenderer {
+    function tokenURI(uint256 tokenId, address holder, uint256 mintedAt, uint256 nowTs)
+        external
+        view
+        returns (string memory);
+}
+
 /// @notice Dojo Pass DNA. Shape follows Zerion DNA's IZerionDNA; additions are marked.
 interface IDojoPassDNA is IERC721 {
     // ERC-4906: tells marketplaces to re-fetch metadata (addition)
     event MetadataUpdate(uint256 tokenId);
     event BatchMetadataUpdate(uint256 fromTokenId, uint256 toTokenId);
     event MintPriceSet(uint256 price);
+    event RendererSet(address renderer);
     event Withdrawn(address indexed to, uint256 amount);
 
     error WrongMintPrice(uint256 sent, uint256 price);
@@ -33,8 +42,14 @@ interface IDojoPassDNA is IERC721 {
     error WithdrawFailed();
     error ZeroAddress();
 
-    /// @notice Prefix of every tokenURI: tokenURI = baseURI + tokenId (decimal uint160 of the holder).
-    function setBaseURI(string memory newBaseURI) external;
+    /// @notice Swap the on-chain renderer (art fixes). Emits BatchMetadataUpdate (addition).
+    function setRenderer(IDojoPassDNARenderer newRenderer) external;
+
+    /// @notice The contract that draws every pass on-chain (addition).
+    function renderer() external view returns (IDojoPassDNARenderer);
+
+    /// @notice When the pass of `tokenId` was minted; 0 if not minted. The pass levels up per day held (addition).
+    function mintedAt(uint256 tokenId) external view returns (uint256);
 
     function setContractURI(string memory newContractURI) external;
 

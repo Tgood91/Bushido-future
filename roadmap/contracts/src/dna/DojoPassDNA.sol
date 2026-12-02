@@ -9,14 +9,16 @@ import "./IContractURI.sol";
 import "./IDojoPassDNA.sol";
 
 /// @title Dojo Pass DNA
-/// @notice A living Dojo Pass, using Zerion DNA 1.0 (Ethereum 0x9322…848bf) as the template: a plain
-/// ERC-721 whose traits live behind an owner-set base URI and are recomputed off-chain from the
-/// holder's practice (trades recorded, virtues levelled), so the pass evolves without metadata writes.
+/// @notice A living Dojo Pass, using Zerion DNA 1.0 (Ethereum 0x9322…848bf) as the template. Unlike Zerion DNA
+/// (traits behind an owner-set base URI), every pass is drawn fully on-chain by `renderer`: tokenURI is a base64
+/// JSON data URI with an SVG image, no server involved. The pass evolves without metadata writes: it levels up
+/// for each day held since `mintedAt`.
 ///
-/// Kept from Zerion DNA: Ownable, Pausable (deploys paused), contractURI, totalSupply, setBaseURI.
+/// Kept from Zerion DNA: Ownable, Pausable (deploys paused), contractURI, totalSupply.
 /// Changed for the Dojo Pass:
 ///  - mint is gated on the live Dojo Pass registry and costs `mintPrice` (0.0001 ether at deploy);
-///  - tokenId = uint160(holder): one pass per wallet, mapping 1:1 to the address-keyed trait service;
+///  - tokenId = uint160(holder): one pass per wallet, and the art's genes come from that address;
+///  - on-chain art (DojoPassDNARenderer, owner may swap it; setBaseURI dropped);
 ///  - soulbound (ERC-5192): a discipline record is earned, not traded; holder may burn, owner may
 ///    burn only passes whose registry pass was revoked;
 ///  - ERC-4906 refresh events; plain _mint (a token that never moves needs no receiver callback).
@@ -34,21 +36,28 @@ contract DojoPassDNA is Ownable, Pausable, ERC721, IContractURI, IERC5192, IDojo
     /// @inheritdoc IDojoPassDNA
     uint256 public override mintPrice = 0.0001 ether;
 
-    // Prefix of each tokenURI
-    string internal baseURI;
+    /// @inheritdoc IDojoPassDNA
+    IDojoPassDNARenderer public override renderer;
 
-    /// @notice Creates Dojo Pass DNA for `registry` (paused, like Zerion DNA)
-    constructor(IDojoPass registry) ERC721("Dojo Pass DNA", "DOJODNA") {
-        if (address(registry) == address(0)) revert ZeroAddress();
+    /// @inheritdoc IDojoPassDNA
+    mapping(uint256 => uint256) public override mintedAt;
+
+    /// @notice Creates Dojo Pass DNA for `registry`, drawn by `art` (paused, like Zerion DNA)
+    constructor(IDojoPass registry, IDojoPassDNARenderer art) ERC721("Dojo Pass DNA", "DOJODNA") {
+        if (address(registry) == address(0) || address(art) == address(0)) revert ZeroAddress();
         dojoPass = registry;
+        renderer = art;
+        emit RendererSet(address(art));
         _pause();
     }
 
     // ------------------------------------------------------------------ metadata
 
     /// @inheritdoc IDojoPassDNA
-    function setBaseURI(string memory newBaseURI) external override onlyOwner {
-        baseURI = newBaseURI;
+    function setRenderer(IDojoPassDNARenderer newRenderer) external override onlyOwner {
+        if (address(newRenderer) == address(0)) revert ZeroAddress();
+        renderer = newRenderer;
+        emit RendererSet(address(newRenderer));
         emit BatchMetadataUpdate(0, type(uint256).max);
     }
 
@@ -64,9 +73,10 @@ contract DojoPassDNA is Ownable, Pausable, ERC721, IContractURI, IERC5192, IDojo
         emit MetadataUpdate(tokenId);
     }
 
-    /// @inheritdoc ERC721
-    function _baseURI() internal view override returns (string memory) {
-        return baseURI;
+    /// @notice The pass, drawn on-chain: data:application/json;base64,… with an SVG image.
+    function tokenURI(uint256 tokenId) public view override returns (string memory) {
+        _requireMinted(tokenId);
+        return renderer.tokenURI(tokenId, _ownerOf(tokenId), mintedAt[tokenId], block.timestamp);
     }
 
     // ------------------------------------------------------------------ mint / burn
@@ -77,6 +87,7 @@ contract DojoPassDNA is Ownable, Pausable, ERC721, IContractURI, IERC5192, IDojo
         if (!dojoPass.hasDojoPass(_msgSender())) revert NoDojoPass();
         uint256 tokenId = tokenIdOf(_msgSender());
         _mint(_msgSender(), tokenId); // reverts "token already minted": one per wallet
+        mintedAt[tokenId] = block.timestamp;
         unchecked {
             ++totalSupply;
         }
@@ -100,6 +111,7 @@ contract DojoPassDNA is Ownable, Pausable, ERC721, IContractURI, IERC5192, IDojo
 
     function _burnPass(uint256 tokenId) private {
         _burn(tokenId);
+        delete mintedAt[tokenId];
         unchecked {
             --totalSupply;
         }
@@ -118,10 +130,7 @@ contract DojoPassDNA is Ownable, Pausable, ERC721, IContractURI, IERC5192, IDojo
         return true;
     }
 
-    function _beforeTokenTransfer(address from, address to, uint256 firstTokenId, uint256 batchSize)
-        internal
-        override
-    {
+    function _beforeTokenTransfer(address from, address to, uint256 firstTokenId, uint256 batchSize) internal override {
         if (from != address(0) && to != address(0)) revert Soulbound();
         super._beforeTokenTransfer(from, to, firstTokenId, batchSize);
     }
@@ -161,13 +170,7 @@ contract DojoPassDNA is Ownable, Pausable, ERC721, IContractURI, IERC5192, IDojo
     }
 
     /// @inheritdoc IERC165
-    function supportsInterface(bytes4 interfaceId)
-        public
-        view
-        virtual
-        override(ERC721, IERC165)
-        returns (bool)
-    {
+    function supportsInterface(bytes4 interfaceId) public view virtual override(ERC721, IERC165) returns (bool) {
         return interfaceId == type(IContractURI).interfaceId || interfaceId == type(IERC5192).interfaceId
             || interfaceId == bytes4(0x49064906) // ERC-4906
             || super.supportsInterface(interfaceId);

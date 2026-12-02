@@ -212,7 +212,7 @@
   <section role="tabpanel" data-panel="dna">
     <div class="plate">
       <div class="ttl"><span class="mon">蓮</span> Dojo Pass DNA · living soulbound pass</div>
-      <p class="sub">One per Dojo Pass holder, never transferable. Traits come from the base URI and evolve off-chain as you practise. On testnets D1 also deploys a stand-in Dojo Pass registry and gives you a pass.</p>
+      <p class="sub">One per Dojo Pass holder, never transferable. Drawn fully on-chain from your address, and it gains a level for every day you hold it. On testnets D1 also deploys a stand-in Dojo Pass registry and gives you a pass.</p>
       <div class="dnacard">
         <div id="dart" class="dart" aria-live="polite"></div>
         <div>
@@ -232,12 +232,11 @@
         <div>Fees in contract</div><b id="dfees">—</b>
         <div>My tokenURI</div><b id="duri">—</b>
       </div>
-      <button id="d1" class="step" disabled><span class="kn">一</span><span><b>D1 · Deploy Dojo Pass DNA</b><small>+ test registry, then open minting (3 confirms)</small></span></button>
+      <button id="d1" class="step" disabled><span class="kn">一</span><span><b>D1 · Deploy Dojo Pass DNA</b><small>+ test registry and on-chain renderer, then open minting (4 confirms)</small></span></button>
       <button id="d2" class="step" disabled><span class="kn">二</span><span><b>D2 · Mint my pass</b><small>pays the mint price</small></span></button>
       <div class="row">
-        <button id="d3" class="step" disabled><span class="kn">三</span><span><b>D3 · Set base URI</b><small>trait service address</small></span></button>
+        <button id="d3" class="step" disabled><span class="kn">三</span><span><b>D3 · Refresh my pass</b><small>tells marketplaces it levelled up (holder)</small></span></button>
       </div>
-      <input id="durl" class="wide" type="url" style="width:100%;margin:2px 0 6px" placeholder="https://…/" aria-label="base URI">
       <button id="d4" class="step" disabled><span class="kn">四</span><span><b>D4 · Withdraw mint fees</b><small>to me, the owner</small></span></button>
     </div>
     <div class="plate">
@@ -362,7 +361,7 @@ const save = () => { try { localStorage.setItem(key(), JSON.stringify(st)); } ca
 const load = () => { try { st = JSON.parse(localStorage.getItem(key()) || '{}'); } catch { st = {}; } };
 function log(m, cls) { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = `${new Date().toLocaleTimeString()}  ${m}`; $('log').prepend(d); }
 function showAddrs() {
-  const names = { usdc: 'TestUSDC (tUSDC)', vault: 'BushidoFeeVault', fwd: 'X402Forwarder (x402 payTo)', asset: `TestToken (${CHAIN.market?.symbol})`, oracle: 'ChainlinkFeedOracle (live price)', market: 'OracleSwap (25 bps)', dnaPass: 'TestDojoPass (registry stand-in)', dna: 'DojoPassDNA (soulbound)' };
+  const names = { usdc: 'TestUSDC (tUSDC)', vault: 'BushidoFeeVault', fwd: 'X402Forwarder (x402 payTo)', asset: `TestToken (${CHAIN.market?.symbol})`, oracle: 'ChainlinkFeedOracle (live price)', market: 'OracleSwap (25 bps)', dnaPass: 'TestDojoPass (registry stand-in)', dnaRenderer: 'DojoPassDNARenderer (on-chain art)', dna: 'DojoPassDNA (soulbound)' };
   $('addrs').innerHTML = Object.entries(names).filter(([k]) => st[k]).map(([k, n]) => `<div>${n}: <a target="_blank" rel="noopener" href="${CHAIN.explorer}/address/${st[k]}">${st[k]}</a></div>`).join('') || 'Nothing deployed yet.';
 }
 const addParams = (c = CHAIN) => ({ chainId: c.hex, chainName: c.name, rpcUrls: [c.rpc], blockExplorerUrls: [c.explorer],
@@ -474,16 +473,16 @@ async function refresh() {
   $('dhas').textContent = d ? (d.hasPass ? 'yes' : 'no') : '—';
   $('dmine').textContent = d ? (d.mine === '1' ? `#${d.id}` : 'not minted') : '—';
   $('dfees').textContent = d ? `${d.fees} ${CHAIN.coin}` : '—';
-  $('duri').textContent = d?.mine === '1' ? (d.uri || '(base URI not set yet)') : '—';
+  $('duri').textContent = d?.mine === '1' ? (d.uri.startsWith('data:') ? `on-chain, ${(d.uri.length / 1024).toFixed(1)} KB` : d.uri || '(none)') : '—';
   await renderDna(d).catch(() => {});
   if (st.dna && Date.now() - rosterAt > 60_000) loadRoster();
   const owner = d && d.owner.toLowerCase() === me.toLowerCase();
-  Object.assign(ready, { d1: !st.dnaOpen, d2: !!d && !d.paused && d.hasPass && d.mine === '0', d3: !!owner, d4: !!owner && d.raw.fees > 0n });
+  Object.assign(ready, { d1: !st.dnaOpen || !st.dnaRenderer, d2: !!d && !d.paused && d.hasPass && d.mine === '0', d3: d?.mine === '1', d4: !!owner && d.raw.fees > 0n });
   for (const [b, on] of Object.entries(ready)) $(b).disabled = !on || busy;
 }
 // ---------- Dojo Pass DNA card + roster ----------
-// The card is drawn from the holder's address (dna-art.js); trait-service metadata, when the base URI answers,
-// adds its attributes and image. Metadata is cached a minute per URI; the card redraws only when something changed.
+// A minted pass shows its own on-chain tokenURI (image + traits). Unminted wallets and roster thumbnails use dna-art.js,
+// a byte-for-byte port of the renderer. Metadata is cached a minute per URI; the card redraws only when something changed.
 let viewing = null, drawn = '', rosterAt = 0, rosterBusy = false;
 const metaCache = new Map();
 async function metaFor(uri) {
@@ -531,10 +530,10 @@ async function renderDna(d) {
     ['Lotus petals', g.petals], ['Rank', g.rank], ['Level', g.level], ['Strands lit', `${g.lit} / 24`]];
   for (const a of attrs) {
     const k = String(a?.trait_type ?? '');
-    if (k && !['virtue', 'rank', 'level'].includes(k.toLowerCase())) rows.push([k, typeof a.value === 'object' ? JSON.stringify(a.value) : a.value]);
+    if (k && !['virtue', 'rank', 'level', 'kanji', 'lacquer', 'lotus petals', 'sequence'].includes(k.toLowerCase())) rows.push([k, typeof a.value === 'object' ? JSON.stringify(a.value) : a.value]);
   }
   $('dtraits').innerHTML = rows.map(([k, v]) => `<dt>${escH(k)}</dt><dd>${escH(v)}</dd>`).join('');
-  $('dsrc').textContent = meta ? 'Traits from the trait service (base URI).' : (uri ? 'Trait service not answering: traits drawn from the address.' : 'Traits drawn from the address until the base URI (D3) is set.');
+  $('dsrc').textContent = meta ? 'Image and traits read from the contract (on-chain tokenURI).' : (uri ? 'Could not read this tokenURI: drawn from the address.' : 'Preview drawn from the address, exactly as the contract will draw it.');
   $('dback').hidden = mineView;
   for (const b of $('droster').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.holder.toLowerCase() === who.toLowerCase()));
 }
@@ -591,7 +590,7 @@ if (CHAIN.market) {
 }
 $('d1').onclick = () => run('Dojo Pass DNA deploy', () => F.deployDna(ethers, C, signer, st, (m) => { log(m); save(); showAddrs(); }));
 $('d2').onclick = () => run('Dojo Pass DNA mint', () => F.mintDna(ethers, C, signer, st, (m) => { log(m); save(); }));
-$('d3').onclick = () => run('Set base URI', () => F.setDnaBaseURI(ethers, C, signer, st, $('durl').value.trim(), log));
+$('d3').onclick = () => run('Refresh my pass', () => F.refreshDna(ethers, C, signer, st, log));
 $('d4').onclick = () => run('Withdraw mint fees', () => F.withdrawDna(ethers, C, signer, st, log));
 let resetArmed = false; // two taps: some wallet browsers block confirm() pop-ups
 $('reset').onclick = () => {

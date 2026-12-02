@@ -238,11 +238,17 @@ export async function marketStatus(ethers, C, read, st, me) {
 // Dojo Pass DNA: a living, soulbound Dojo Pass (Zerion DNA as the template). Mint is gated on the Dojo Pass
 // registry and costs DojoPassDNA.mintPrice (0.0001 of the chain's coin at deploy); tokenId = uint160(holder), one
 // per wallet. The live registry exists only on Base/Monad mainnet, so on testnets D1 deploys a TestDojoPass stand-in
-// that grants the burner a pass. Traits come from the base URI (D3), recomputed off-chain. Independent of the vault.
+// that grants the burner a pass. The art is on-chain: DojoPassDNARenderer draws each tokenURI (base64 JSON + SVG) from
+// the holder's address, levelling up per day held. Independent of the vault.
 
-/** Step D1: deploy the registry stand-in + DojoPassDNA (it deploys paused, like Zerion DNA) and open minting. */
+/** Step D1: deploy the registry stand-in, the on-chain renderer and DojoPassDNA (paused, like Zerion DNA), then open minting. */
 export async function deployDna(ethers, C, signer, st, log) {
   const me = await signer.getAddress();
+  if (st.dna && !st.dnaRenderer) {
+    // Saved from before the art moved on-chain: that contract has no renderer, so deploy a fresh one.
+    log(`DojoPassDNA at ${st.dna} predates on-chain art: deploying a new one.`);
+    delete st.dna; delete st.dnaOpen; delete st.dnaBlock;
+  }
   const deploy = async (name, args, key) => {
     if (st[key]) return log(`${name} already at ${st[key]}`);
     log(`Deploying ${name}…`);
@@ -253,7 +259,8 @@ export async function deployDna(ethers, C, signer, st, log) {
     log(`${name}: ${st[key]}`);
   };
   await deploy('TestDojoPass', [me, 0n, me], 'dnaPass'); // testnet registry; you hold the first pass
-  await deploy('DojoPassDNA', [st.dnaPass], 'dna');
+  await deploy('DojoPassDNARenderer', [], 'dnaRenderer');
+  await deploy('DojoPassDNA', [st.dnaPass, st.dnaRenderer], 'dna');
   const dna = new ethers.Contract(st.dna, C.DojoPassDNA.abi, reader(signer));
   if (await dna.paused()) {
     log('Opening minting (unpause)…');
@@ -273,10 +280,11 @@ export async function mintDna(ethers, C, signer, st, log) {
   return id;
 }
 
-/** Step D3: point every tokenURI at the trait service (tokenURI = baseURI + tokenId). */
-export async function setDnaBaseURI(ethers, C, signer, st, uri, log) {
-  log(`Setting base URI to ${uri || '(empty)'}…`);
-  await send(ethers, signer, callTx(ethers, C, 'DojoPassDNA', st.dna, 'setBaseURI', [uri]), log);
+/** Step D3: ask marketplaces to re-read my pass (ERC-4906 MetadataUpdate), e.g. after it levelled up. */
+export async function refreshDna(ethers, C, signer, st, log) {
+  const id = BigInt(await signer.getAddress());
+  log('Asking marketplaces to refresh my pass…');
+  await send(ethers, signer, callTx(ethers, C, 'DojoPassDNA', st.dna, 'refreshMetadata', [id]), log);
 }
 
 /** Step D4: send collected mint fees to the owner (me). */

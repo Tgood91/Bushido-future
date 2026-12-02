@@ -2,7 +2,8 @@
 pragma solidity ^0.8.24;
 
 import {DojoPassDNA} from "../src/dna/DojoPassDNA.sol";
-import {IDojoPassDNA, IDojoPass} from "../src/dna/IDojoPassDNA.sol";
+import {IDojoPassDNA, IDojoPass, IDojoPassDNARenderer} from "../src/dna/IDojoPassDNA.sol";
+import {DojoPassDNARenderer} from "../src/dna/DojoPassDNARenderer.sol";
 import {TestDojoPass} from "../src/testnet/TestDojoPass.sol";
 import {vm} from "./mocks/Vm.sol";
 
@@ -16,12 +17,14 @@ contract DojoPassDNATest {
     uint256 constant PRICE = 0.0001 ether;
 
     TestDojoPass registry;
+    DojoPassDNARenderer art;
     DojoPassDNA dna;
 
     function setUp() public {
         registry = new TestDojoPass(OWNER, 0.001 ether, ALICE);
+        art = new DojoPassDNARenderer();
         vm.prank(OWNER);
-        dna = new DojoPassDNA(IDojoPass(address(registry)));
+        dna = new DojoPassDNA(IDojoPass(address(registry)), art);
         vm.prank(OWNER);
         dna.unpause();
         vm.deal(ALICE, 1 ether);
@@ -34,6 +37,20 @@ contract DojoPassDNATest {
 
     function _err(string memory reason) internal pure returns (bytes memory) {
         return abi.encodeWithSignature("Error(string)", reason);
+    }
+
+    function _has(string memory hay, string memory needle) internal pure returns (bool) {
+        bytes memory h = bytes(hay);
+        bytes memory n = bytes(needle);
+        if (n.length > h.length) return false;
+        for (uint256 i = 0; i + n.length <= h.length; i++) {
+            bool ok = true;
+            for (uint256 j = 0; j < n.length && ok; j++) {
+                ok = h[i + j] == n[j];
+            }
+            if (ok) return true;
+        }
+        return false;
     }
 
     function _same(string memory a, string memory b) internal pure returns (bool) {
@@ -49,7 +66,7 @@ contract DojoPassDNATest {
     // ------------------------------------------------------------ deploy (Zerion template)
     function test_deploysPausedOwnedByDeployer() public {
         vm.prank(OWNER);
-        DojoPassDNA fresh = new DojoPassDNA(IDojoPass(address(registry)));
+        DojoPassDNA fresh = new DojoPassDNA(IDojoPass(address(registry)), art);
         require(fresh.paused() && fresh.owner() == OWNER, "paused + owner");
         require(_same(fresh.name(), "Dojo Pass DNA") && _same(fresh.symbol(), "DOJODNA"), "name");
         _eq(fresh.mintPrice(), PRICE, "0.0001 ether");
@@ -57,8 +74,11 @@ contract DojoPassDNATest {
         vm.prank(ALICE);
         vm.expectRevert(_err("Pausable: paused"));
         fresh.mint{value: PRICE}();
+        require(address(fresh.renderer()) == address(art), "renderer");
         vm.expectRevert(IDojoPassDNA.ZeroAddress.selector);
-        new DojoPassDNA(IDojoPass(address(0)));
+        new DojoPassDNA(IDojoPass(address(0)), art);
+        vm.expectRevert(IDojoPassDNA.ZeroAddress.selector);
+        new DojoPassDNA(IDojoPass(address(registry)), IDojoPassDNARenderer(address(0)));
     }
 
     // ------------------------------------------------------------ mint
@@ -173,25 +193,95 @@ contract DojoPassDNATest {
         dna.mint{value: PRICE}();
     }
 
-    // ------------------------------------------------------------ traits (Zerion model)
-    function test_tokenURIIsBasePlusHolderId() public {
+    // ------------------------------------------------------------ on-chain art
+    function test_tokenURIIsOnChainJson() public {
         uint256 id = _mintAs(ALICE);
-        require(_same(dna.tokenURI(id), ""), "empty until base set");
-        vm.prank(OWNER);
-        dna.setBaseURI("https://example.test/api/dojo-pass/base-sepolia/");
-        require(
-            _same(dna.tokenURI(id), "https://example.test/api/dojo-pass/base-sepolia/659918"),
-            "base + decimal uint160(holder)"
-        );
+        string memory uri = dna.tokenURI(id);
+        require(_has(uri, "data:application/json;base64,ey"), "base64 JSON data URI");
+        require(bytes(uri).length > 4000, "carries the SVG");
+        vm.expectRevert(_err("ERC721: invalid token ID"));
+        dna.tokenURI(uint256(uint160(BOB)));
     }
 
-    function test_onlyOwnerSetsURIs() public {
-        vm.startPrank(STRANGER);
+    function test_mintedAtSetOnMintClearedOnBurn() public {
+        vm.warp(1_800_000_000);
+        uint256 id = _mintAs(ALICE);
+        _eq(dna.mintedAt(id), 1_800_000_000, "mintedAt");
+        vm.prank(ALICE);
+        dna.burn();
+        _eq(dna.mintedAt(id), 0, "cleared");
+    }
+
+    function test_passLevelsUpPerDayHeld() public {
+        vm.warp(1_800_000_000);
+        uint256 id = _mintAs(ALICE);
+        string memory day0 = dna.tokenURI(id);
+        vm.warp(1_800_000_000 + 1 days - 1);
+        require(_same(dna.tokenURI(id), day0), "same within the first day");
+        vm.warp(1_800_000_000 + 10 days);
+        require(!_same(dna.tokenURI(id), day0), "changes after days held");
+        DojoPassDNARenderer.Genes memory g0 = art.genes(ALICE, 0);
+        DojoPassDNARenderer.Genes memory g10 = art.genes(ALICE, 10);
+        DojoPassDNARenderer.Genes memory g500 = art.genes(ALICE, 500);
+        _eq(g0.level, 0, "level 0");
+        _eq(g0.lit, 4, "4 rungs lit");
+        _eq(g10.level, 10, "level 10");
+        _eq(g10.lit, 9, "9 rungs lit");
+        _eq(g500.level, 99, "level caps at 99");
+        _eq(g500.lit, 24, "all 24 rungs");
+    }
+
+    function test_genesComeFromTheAddress() public view {
+        // ALICE = 0x…0a11ce: bytes 0..4 are zero; rungs 16-23 read bytes >> 2 (0x0a->G, 0x11->A, 0xce->C), so virtue Gi, Shu vermilion, 5 petals, 3 half-turns, phase 0
+        DojoPassDNARenderer.Genes memory g = art.genes(ALICE, 0);
+        _eq(g.virtue, 0, "virtue");
+        _eq(g.lacquer, 0, "lacquer");
+        _eq(g.petals, 5, "petals");
+        _eq(g.half, 3, "half turns");
+        _eq(g.phase, 0, "phase");
+        require(_same(g.seq, "AAAAAAAAAAAAAAAAAGACAAAA"), g.seq);
+        address w = 0x0123456789abcDEF0123456789abCDef01234567;
+        DojoPassDNARenderer.Genes memory h = art.genes(w, 0);
+        _eq(h.virtue, 0x01 % 7, "b0");
+        _eq(h.lacquer, 0x23 % 8, "b1");
+        _eq(h.petals, 5 + (0x45 % 5), "b2");
+        _eq(h.half, 3 + (0x67 % 4), "b3");
+        _eq(h.phase, 0x89 % 64, "b4");
+        require(_same(h.sfx, "01234567"), "id suffix = first 4 bytes");
+    }
+
+    function test_svgShowsTheGenes() public view {
+        string memory svg = art.svg(ALICE, 45);
+        require(_has(svg, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 420">'), "svg root");
+        require(_has(svg, unicode">義</text>"), "virtue kanji");
+        require(_has(svg, unicode"GI · RECTITUDE"), "virtue label");
+        require(_has(svg, ">Senpai</text>"), "rank at level 45");
+        require(_has(svg, ">45</text>"), "level");
+        require(_has(svg, unicode"0x0000…11ce"), "short address");
+        require(_has(svg, ">SHU VERMILION</text>"), "lacquer");
+        require(!_has(svg, "#3a302a"), "all rungs lit at level 45");
+        require(_has(art.svg(ALICE, 0), "#3a302a"), "dark rungs at level 0");
+    }
+
+    function test_ownerSwapsRendererOnly() public {
+        uint256 id = _mintAs(ALICE);
+        DojoPassDNARenderer next = new DojoPassDNARenderer();
+        vm.prank(STRANGER);
         vm.expectRevert(_err("Ownable: caller is not the owner"));
-        dna.setBaseURI("x");
+        dna.setRenderer(next);
+        vm.prank(OWNER);
+        vm.expectRevert(IDojoPassDNA.ZeroAddress.selector);
+        dna.setRenderer(IDojoPassDNARenderer(address(0)));
+        vm.prank(OWNER);
+        dna.setRenderer(next);
+        require(address(dna.renderer()) == address(next), "swapped");
+        require(_has(dna.tokenURI(id), "data:application/json;base64,"), "still renders");
+    }
+
+    function test_onlyOwnerSetsContractURI() public {
+        vm.prank(STRANGER);
         vm.expectRevert(_err("Ownable: caller is not the owner"));
         dna.setContractURI("x");
-        vm.stopPrank();
         vm.prank(OWNER);
         dna.setContractURI("ipfs://collection");
         require(_same(dna.contractURI(), "ipfs://collection"), "contractURI");
